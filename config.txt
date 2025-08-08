@@ -1,0 +1,110 @@
+! ========================================================
+! TEXAS COLLEGE OF MANAGEMENT & IT - NETWORK CONFIGURATION
+! Enterprise Network with OSPF, BGP, VLANs, ACLs, and NAT
+! Group Members: Binod, Tenzin, Avash, Prajita
+! ========================================================
+
+! ***************************
+! BASIC DEVICE CONFIGURATION
+! ***************************
+enable
+configure terminal
+hostname CORE-ROUTER
+no ip domain-lookup
+service password-encryption
+banner motd #UNAUTHORIZED ACCESS PROHIBITED#
+
+! ***************************
+! VLAN CONFIGURATION (ROUTER-ON-A-STICK)
+! ***************************
+interface gigabitEthernet 0/0
+ no shutdown
+ exit
+
+interface gigabitEthernet 0/0.10
+ description IT_VLAN
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+ exit
+
+interface gigabitEthernet 0/0.20
+ description ADMIN_VLAN
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+ exit
+
+interface gigabitEthernet 0/0.30
+ description SUPPORT_VLAN
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+ exit
+
+! ***************************
+! OSPF CONFIGURATION (AREA 0)
+! ***************************
+router ospf 1
+ router-id 1.1.1.1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 192.168.20.0 0.0.0.255 area 0
+ network 192.168.30.0 0.0.0.255 area 0
+ passive-interface gigabitEthernet 0/0.10
+ passive-interface gigabitEthernet 0/0.20
+ passive-interface gigabitEthernet 0/0.30
+ exit
+
+! ***************************
+! ACCESS CONTROL LISTS (ACLs)
+! ***************************
+! Block Admin from IT FTP (port 21)
+access-list 101 deny tcp 192.168.20.0 0.0.0.255 192.168.10.0 0.0.0.255 eq 21
+! Block Admin from Support HTTP (port 80)
+access-list 101 deny tcp 192.168.20.0 0.0.0.255 192.168.30.0 0.0.0.255 eq 80
+! Permit all other traffic
+access-list 101 permit ip any any
+! Apply ACL to Admin VLAN inbound
+interface gigabitEthernet 0/0.20
+ ip access-group 101 in
+ exit
+
+! ***************************
+! NAT CONFIGURATION (IT VLAN ONLY)
+! ***************************
+ip nat pool NAT_POOL 203.0.113.10 203.0.113.20 netmask 255.255.255.0
+access-list 1 permit 192.168.10.0 0.0.0.255
+ip nat inside source list 1 pool NAT_POOL overload
+interface gigabitEthernet 0/0.10
+ ip nat inside
+interface gigabitEthernet 0/1
+ ip address 203.0.113.1 255.255.255.0
+ ip nat outside
+ no shutdown
+ exit
+
+! ***************************
+! BGP CONFIGURATION (SCENARIO 2)
+! ***************************
+router bgp 65001
+ bgp router-id 1.1.1.1
+ neighbor 10.0.0.2 remote-as 65001
+ neighbor 10.0.0.2 update-source loopback0
+ neighbor 10.0.0.2 route-reflector-client
+ neighbor 203.0.113.2 remote-as 100
+ ! Prefix filtering
+ ip prefix-list PUBLIC_ONLY seq 5 permit 10.0.0.0/16
+ route-map ALLOW_PUBLIC permit 10
+  match ip address prefix-list PUBLIC_ONLY
+ neighbor 203.0.113.2 route-map ALLOW_PUBLIC out
+ exit
+
+! ***************************
+! VERIFICATION COMMANDS
+! ***************************
+end
+write memory
+
+! Verification commands (run after configuration):
+! show ip interface brief
+! show access-lists 101
+! show ip nat translations
+! show ip ospf neighbor
+! show ip bgp summary
